@@ -45,7 +45,7 @@ class RuntimeTest(Sample):
         self.addCleanup(server.server_close)
         server.requests = []
         server.answers = iter([dict(ids=[1]), dict(picks=[dict(
-            id=1, title_zh="新工具", event="release", quote="新增离线运行",
+            id=1, title_zh="新工具", event="release", quote="新增离线运行功能",
             summary="工具支持离线使用。", why="可直接使用。")])])
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)

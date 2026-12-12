@@ -133,6 +133,7 @@ def select(db_path, profile, history, log_path, budget, invoke):
             sources.append(dict(id=n, title=a["title"], kind=a["body_source"], text=clean(body)[:16000]))
         prior = [{k: h[k] for k in ("title_zh", "change", "title") if k in h}
                  for h in history[-20:]]
+        evidence = {s["id"]: s["text"] for s in sources}
 
         def verify(obj):
             picks = obj.get("picks") if isinstance(obj, dict) else None
@@ -143,8 +144,11 @@ def select(db_path, profile, history, log_path, budget, invoke):
                 if (not isinstance(item, dict) or type(item.get("id")) is not int
                         or item["id"] not in ids or any(not isinstance(item.get(k), str)
                         or not item[k].strip() for k in ("title_zh", "quote", "summary", "why", "event"))
-                        or not 6 <= len(item["quote"]) <= 120):
+                        or not 8 <= len(item["quote"]) <= 100):
                     raise ValueError("复核结果的编号、字段或引文长度无效")
+                quote = item["quote"]
+                if quote.splitlines() != [quote] or quote not in evidence[item["id"]]:
+                    raise ValueError("引文必须来自该篇实际复核片段中的同一行")
                 article = data[item["id"]][0]
                 result.append(dict(id=item["id"], version=article["version"],
                                    title_zh=item["title_zh"], event=item["event"],
@@ -180,13 +184,31 @@ def invoke_dsh(prompt):
             request_timeout_seconds=100, env={"DSH_SYSTEM_PROMPT": SYSTEM, "DSH_TELEMETRY_DISABLED": "1"},
         ) as harness:
             result = harness.run(prompt, session_id="brief")
+    return response_data(result)
+
+
+def response_data(result):
     if result.finish_reason != "completed":
         reasons = [e["data"]["reason"] for e in result.events if e["type"] == "turn/end"]
         code = reasons[-1].get("error", {}).get("code") if reasons else None
-        if code == "QUOTA" and tokens(result.events) is None:
+        if code == "QUOTA" and not any(e["type"] == "assistant/message" for e in result.events):
             raise QuotaError("DeepSeek 当前无可用额度（QUOTA），请在控制台核对余额。")
         raise ValueError(f"DSH 未完成，状态 {result.finish_reason}，错误码 {code}")
     return result.final_response, tokens(result.events)
+
+
+def publish(picks, page):
+    selection = LOCAL / "selection.json"
+    previous = selection.read_text(encoding="utf-8") if selection.exists() else None
+    save(selection, json.dumps(picks, ensure_ascii=False, indent=2))
+    try:
+        save(LOCAL / "brief.md", page)
+    except OSError:
+        if previous is None:
+            selection.unlink(missing_ok=True)
+        else:
+            save(selection, previous)
+        raise
 
 
 def main():
@@ -212,8 +234,7 @@ def main():
         log = LOCAL / "usage.sqlite3"
         picks = select(args.db, profile, history, log, args.budget, invoke_dsh if args.live else None)
         page = render_preview(args.db, picks)
-        save(LOCAL / "selection.json", json.dumps(picks, ensure_ascii=False, indent=2))
-        save(LOCAL / "brief.md", page)
+        publish(picks, page)
         print(f"已生成 local/brief.md，入选 {len(picks)} 条")
     except (ValueError, KeyError, sqlite3.Error, OSError, ImportError) as error:
         print(f"未生成新简报。{error}", file=sys.stderr)

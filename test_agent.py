@@ -1,6 +1,8 @@
 import json
 import sqlite3
 from contextlib import closing
+from unittest.mock import patch
+from types import SimpleNamespace
 
 import agent
 from test_brief import Sample
@@ -20,7 +22,7 @@ class AgentTests(Sample):
         if len(self.calls) == 1:
             return '{"ids":[1]}', self.usage
         return json.dumps(dict(picks=[dict(id=1, event="离线", title_zh="本地工具",
-                    quote="新增离线运行", summary="工具支持离线运行。", why="适合本地使用。")])), self.usage
+                    quote="新增离线运行功能", summary="工具支持离线运行。", why="适合本地使用。")])), self.usage
 
     def run_agent(self, history=None, budget=20, answer=None):
         return agent.select(self.db, self.profile, [] if history is None else history, self.log,
@@ -44,6 +46,30 @@ class AgentTests(Sample):
         from brief import load_candidates
         self.assertEqual(self.run_agent(load_candidates(self.db)), [])
         self.assertEqual(self.calls, [])
+
+    def test_reject_quote_omitted_from_review(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE articles SET body=? WHERE id=1", ("文" * 16001 + "新增离线运行功能",))
+        with self.assertRaisesRegex(ValueError, "片段"):
+            self.run_agent()
+
+    def test_quota_after_partial_message_remains_reserved(self):
+        response = SimpleNamespace(finish_reason="error", events=[
+            dict(type="assistant/message", data={}),
+            dict(type="turn/end", data=dict(reason=dict(error=dict(code="QUOTA"))))])
+        with self.assertRaises(ValueError):
+            agent.response_data(response)
+        with self.assertRaises(agent.QuotaError):
+            response.events.pop(0)
+            agent.response_data(response)
+
+    def test_locked_page_restores_selection(self):
+        previous = self.root / "selection.json"
+        previous.write_text("[]", encoding="utf-8")
+        (self.root / "brief.md").mkdir()
+        with patch.object(agent, "LOCAL", self.root), self.assertRaises(OSError):
+            agent.publish([{"id": 99}], "changed")
+        self.assertEqual(previous.read_text(encoding="utf-8"), "[]")
 
     def test_budget(self):
         with self.assertRaisesRegex(ValueError, "预算"):

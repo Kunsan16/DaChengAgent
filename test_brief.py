@@ -19,7 +19,7 @@ class Sample(unittest.TestCase):
             db.execute(SCHEMA)
             for n in range(1, 9):
                 kind = {2: "metadata", 3: "summary"}.get(n, "page")
-                body = "Matrix 首页推荐\n" + "文" * 200 + "新增离线运行"
+                body = "Matrix 首页推荐\n" + "文" * 200 + "新增离线运行功能"
                 db.execute("""INSERT INTO articles(feed_url,source,url,title,body,body_source)
                               VALUES ('rss','社群',?,?,?,?)""",
                            (f"https://example.org/{n}", f"工具 {n}", body, kind))
