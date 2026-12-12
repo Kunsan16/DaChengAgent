@@ -52,6 +52,8 @@ if (-not $env:DEEPSEEK_API_KEY) {
 3. 校验编号、版本、连续引文、重复事件标识和条数。查看 `local/brief.md` 与 `local/selection.json`。引文匹配不能证明结论正确，仍需人工复核。命令失败时不要把旧文件当作新结果。
 4. `agent.py` 不带 `--live` 只复用本地缓存。相同模型与请求命中已验证结果时免调用。DSH 使用独立的临时目录和 [受限配置](dsh.patch.yml)，不加载桌面会话。遇到 QUOTA 请检查当前 Key 的可用额度。
 
+可选的 `local/topic_rules.json` 只在本机生效。例如 `{"开源工具":["开源项目","open source"]}`。程序按组在来源标题和复核片段中查找关键词，显示命中情况，保留至少命中一组的文章，命中组数多的排前。只在模型结果上做过滤，可能漏掉同义表达。设为 `{}` 可关闭。改完后用 `.\.venv\Scripts\python.exe agent.py` 在原始结果缓存上重排，无需付费。
+
 用量写入 `local/usage.sqlite3` 的 `calls` 表。按北京时间自然月累计，取 [DeepSeek Flash 高峰单价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 保守估算，输入未命中、命中、输出分别为每百万 Token 2、0.04、8 元，按 2026-12-12 的价格计算。未知用量保留预留额，明确的额度拒绝单独记录。离线预览无模型费用。
 
 ### 验证

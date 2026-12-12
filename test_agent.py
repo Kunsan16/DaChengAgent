@@ -110,3 +110,15 @@ class AgentTests(Sample):
             agent.select(self.db, self.profile, [], self.log, 20, None)
         with closing(sqlite3.connect(self.log)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM calls").fetchone(), (0,))
+
+
+    def test_topic_check_uses_source_not_generated_reasons(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE articles SET title='Windows 邮件教程' WHERE id=1")
+            db.execute("UPDATE articles SET title='A new GitHub CLI' WHERE id=3")
+            db.execute("UPDATE articles SET title='AI 编程与工具' WHERE id=4")
+        picks = [dict(id=n, why="AI", title_zh="虚构 AI 关联") for n in (1, 3, 4)]
+        rules = {"AI": ["AI"], "编程": ["编程", "github cli"]}
+        result = agent.check_topics(self.db, picks, rules)
+        self.assertEqual([p["id"] for p in result], [4, 3])
+        self.assertEqual(agent.check_topics(self.db, picks, {}), picks)

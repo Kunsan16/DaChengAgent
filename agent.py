@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -197,6 +198,35 @@ def response_data(result):
     return result.final_response, tokens(result.events)
 
 
+def check_topics(db_path, picks, rules):
+    """An optional local relevance check. Model-generated labels never count."""
+    if not rules:
+        return picks
+    if not isinstance(rules, dict) or not all(
+        isinstance(group, list) and group and all(isinstance(t, str) and t.strip() for t in group)
+        for group in rules.values()
+    ):
+        raise ValueError("主题检查应为主题到关键词列表的映射")
+    wanted = {p["id"] for p in picks}
+    scores = {}
+    for row, body in articles(db_path):
+        if row["id"] not in wanted:
+            continue
+        source = (row["title"] + "\n" + clean(body)[:16000]).casefold()
+
+        def matches(term):
+            word = term.strip().casefold()
+            if word.isascii():
+                return re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", source)
+            return word in source
+
+        hits = [name for name, terms in rules.items() if any(matches(t) for t in terms)]
+        scores[row["id"]] = len(hits)
+        print(f"候选 {row['id']} 主题检查：{'、'.join(hits) if hits else '未命中，暂不入选'}")
+    return sorted((p for p in picks if scores[p["id"]]),
+                  key=lambda p: -scores[p["id"]])
+
+
 def publish(picks, page):
     selection = LOCAL / "selection.json"
     previous = selection.read_text(encoding="utf-8") if selection.exists() else None
@@ -233,6 +263,9 @@ def main():
         LOCAL.mkdir(exist_ok=True)
         log = LOCAL / "usage.sqlite3"
         picks = select(args.db, profile, history, log, args.budget, invoke_dsh if args.live else None)
+        rules = LOCAL / "topic_rules.json"
+        if rules.exists():
+            picks = check_topics(args.db, picks, json.loads(rules.read_text(encoding="utf-8-sig")))
         page = render_preview(args.db, picks)
         publish(picks, page)
         print(f"已生成 local/brief.md，入选 {len(picks)} 条")
